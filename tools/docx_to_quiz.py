@@ -276,7 +276,7 @@ SHARED_RE = re.compile(r"trả\s*lời.*?từ\s*(?:câu\s*)?(\d+)\s*(?:đến|t�
 
 
 def split_options(text, first_letter="A"):
-    """Tách 'A. x B. y C. z' -> [(letter, start, end)] theo thứ tự chữ cái liên tiếp."""
+    """Tách 'A. x B. y C. z' -> [(letter, lstart, cstart, end)] theo thứ tự chữ cái."""
     m = OPT_START_RE.match(text)
     if not m or m.group(1).upper() != first_letter:
         return None
@@ -288,16 +288,26 @@ def split_options(text, first_letter="A"):
         if not nxt:
             break
         L = nxt.lower() if lower else nxt
-        mm = re.compile(r"(?:(?<=\s)|(?<=[;,.]))\*?\s*(" + L + r")\s*[.):/](?:\s+|(?=\d))").search(text, pos)
+        # "B. x" hoặc viết dính "B.Triều Nguyễn"
+        mm = re.compile(r"(?:(?<=\s)|(?<=[;,.]))\*?\s*(" + L + r")\s*[.):/](?:\s+|(?=\w))").search(text, pos)
         if not mm:
             break
         spans.append((nxt, mm.start(1), mm.end()))
         pos = mm.end()
+    # nhãn in lộn thứ tự trên cùng dòng ("A. x  C. y  B. z  D. t"): lấy theo vị trí, xếp lại theo chữ cái
+    L = "a-h" if lower else "A-H"
+    marks = [(x.group(1).upper(), x.start(1), x.end()) for x in re.finditer(
+        r"(?:(?<=\s)|^)\*?\s*([" + L + r"])\s*[.):/](?:\s+|(?=\w))", text)]
+    k = LETTERS.index(first_letter)
+    letters = [x[0] for x in marks]
+    if len(marks) > len(spans) and marks[0][0] == first_letter and len(set(letters)) == len(letters) \
+            and all(LETTERS.index(x) >= k for x in letters):
+        spans = marks  # lộn thứ tự ("A. C. B. D.") hoặc in theo cột ("A. x  C. y")
     out = []
     for i, (letter, lstart, cstart) in enumerate(spans):
         end = spans[i + 1][1] if i + 1 < len(spans) else len(text)
         out.append((letter, lstart, cstart, end))
-    return out
+    return sorted(out)
 
 
 def is_heading(s):
@@ -336,7 +346,7 @@ def add_option(q, line, letter, cstart, end, lstart=None):
         for ch, f in zip(line.text[lstart:cstart], line.flags[lstart:cstart]):
             if ch.strip() and ch != "*":
                 label_flags |= f
-    q.opts.append({"text": raw, "flags": list(fl), "star": star, "label": label_flags})
+    q.opts.append({"text": raw, "flags": list(fl), "star": star, "label": label_flags, "letter": letter})
 
 
 def parse_lines(lines):
@@ -363,6 +373,13 @@ def parse_lines(lines):
             mi = TF_ITEM_RE.match(t)
             if TF_BLANK_RE.match(s):
                 continue  # dòng chừa chỗ điền "a. …… b. ……"
+            if getattr(g, "closed", False):
+                continue  # các ý in thừa sau ý d (lỗi trong đề)
+            if mi and not g.items and re.search(r"\s[bB][.)]\s.+\s[cC][.)]\s", t):
+                mi = None  # nhiều ý a) b) c) trên một dòng: là đoạn tư liệu, không phải các ý
+            if mi and len(g.items) >= 4 and mi.group(1).upper() == "A":
+                g.closed = True
+                continue
             if mi and (not g.items or LETTERS.index(mi.group(1).upper()) == len(g.items)):
                 lab, body = set(), set()
                 for ch, f in zip(t[:mi.end()], line.flags[:mi.end()]):
@@ -438,6 +455,16 @@ def parse_lines(lines):
         if cur is not None:
             expected = LETTERS[len(cur.opts)] if len(cur.opts) < len(LETTERS) else None
             sp = split_options(t, expected) if expected else None
+            if not sp and cur.opts:
+                # đáp án in theo cột: dòng 1 "A. x  C. y", dòng 2 "B. z  D. t"
+                used = {o["letter"] for o in cur.opts}
+                marks = [(x.group(1).upper(), x.start(1), x.end()) for x in re.finditer(
+                    r"(?:(?<=\s)|^)\*?\s*([A-H])\s*[.):/](?:\s+|(?=\w))", t)]
+                letters = [x[0] for x in marks]
+                if marks and marks[0][1] == len(t) - len(t.lstrip()) and len(set(letters)) == len(letters) \
+                        and not used & set(letters) and len(used) + len(letters) <= 8:
+                    sp = [(lt, ls, cs, marks[i + 1][1] if i + 1 < len(marks) else len(t))
+                          for i, (lt, ls, cs) in enumerate(marks)]
             if sp:
                 for letter, ls, cs, e in sp:
                     add_option(cur, line, letter, cs, e, ls)
@@ -500,15 +527,29 @@ def read_sidecar(path):
     1 D            -> câu trắc nghiệm 1, đáp án D
     ĐS 3: S Đ Đ S  -> câu Đúng/Sai 3, các ý a b c d
     Tư liệu ĐS 1: <đoạn văn>  -> thay đoạn tư liệu (vd sơ đồ không đọc được)
+    Chia bài: Bài 6 | Cách mạng tháng Tám năm 1945 | 1-42 | ĐS 1-4
+                   -> tách đề thành nhiều bài theo khoảng số câu
     Dòng bắt đầu bằng # là ghi chú.
     """
-    mc, tf, ctx = {}, {}, {}
+    mc, tf, ctx, parts = {}, {}, {}, []
     f = path.with_name(path.stem + ".dapan.txt")
     if not f.exists():
         return None
     for raw in f.read_text("utf-8").splitlines():
         line = nfc(raw).strip()
         if not line or line.startswith("#"):
+            continue
+        m = re.match(r"(?i)^chia\s*bài\s*:\s*(.+)$", line)
+        if m:
+            f_ = [x.strip() for x in m.group(1).split("|")]
+            def rng(x):
+                out = set()
+                for a, b in re.findall(r"(\d+)\s*(?:-\s*(\d+))?", x):
+                    out |= set(range(int(a), int(b or a) + 1))
+                return out
+            mc_r = rng(f_[2]) if len(f_) > 2 else set()
+            tf_r = rng(re.sub(r"(?i)^\s*(?:đ/?s|ds|tf)", "", f_[3])) if len(f_) > 3 else set()
+            parts.append({"title": f_[0], "subtitle": f_[1] if len(f_) > 1 else "", "mc": mc_r, "tf": tf_r})
             continue
         m = re.match(r"(?i)^tư\s*liệu\s*(?:đ/?s|ds|tf)\s*(\d+)\s*:\s*(.+)$", line)
         if m:
@@ -521,7 +562,7 @@ def read_sidecar(path):
         m = re.match(r"^(\d{1,3})\s*[.:)\-]?\s*([A-Ha-h])\b", line)
         if m:
             mc[int(m.group(1))] = m.group(2).upper()
-    return {"mc": mc, "tf": tf, "ctx": ctx}
+    return {"mc": mc, "tf": tf, "ctx": ctx, "parts": parts}
 
 
 def tf_questions(lesson_id, groups, problems, side=None):
@@ -611,6 +652,7 @@ def convert_file(path):
     out, problems, seen = [], [], set()
     for idx, q in enumerate(questions):
         text = clean(q.text)
+        q.opts.sort(key=lambda o: o.get("letter", ""))
         opts = [re.sub(r"(?<!\.)\.$", "", clean(o["text"]).strip("* ").strip()) for o in q.opts]
         label = "Câu %d" % q.num
         if len(opts) < 2:
@@ -641,6 +683,19 @@ def convert_file(path):
                 item["ctx"] = passage_text(parts)
         out.append(item)
     out += tf_questions(lesson_id, groups, problems, side)
+    if side and side["parts"]:
+        lessons, used = [], set()
+        for i, part in enumerate(side["parts"], 1):
+            qs = [q for q in out if (int(str(q["n"]).rstrip("abcd")) in part["tf"] if q.get("t") == "tf"
+                                      else q["n"] in part["mc"])]
+            used |= {q["id"] for q in qs}
+            lessons.append({"id": "%s-%d" % (lesson_id, i), "title": part["title"],
+                            "subtitle": part["subtitle"], "questions": qs})
+        left = [q for q in out if q["id"] not in used]
+        if left:
+            problems.append("%d câu không thuộc bài nào trong 'Chia bài': %s" % (
+                len(left), ", ".join(str(q["n"]) for q in left[:12])))
+        return lessons, problems
     return {
         "id": lesson_id,
         "title": title,
@@ -669,13 +724,14 @@ def main():
         return 0
     lessons, total_bad = [], 0
     for f in files:
-        lesson, problems = convert_file(f)
-        lessons.append(lesson)
-        qs = lesson["questions"]
-        ok = sum(1 for q in qs if q["a"] is not None)
-        ntf = sum(1 for q in qs if q.get("t") == "tf")
-        print("✔ %-28s → %s: %d câu trắc nghiệm + %d ý Đúng/Sai (%d/%d có đáp án)"
-              % (f.name, lesson["title"], len(qs) - ntf, ntf, ok, len(qs)))
+        result, problems = convert_file(f)
+        for lesson in (result if isinstance(result, list) else [result]):
+            lessons.append(lesson)
+            qs = lesson["questions"]
+            ok = sum(1 for q in qs if q["a"] is not None)
+            ntf = sum(1 for q in qs if q.get("t") == "tf")
+            print("✔ %-28s → %s: %d câu trắc nghiệm + %d ý Đúng/Sai (%d/%d có đáp án)"
+                  % (f.name, lesson["title"], len(qs) - ntf, ntf, ok, len(qs)))
         for p in problems:
             total_bad += 1
             print("   ⚠ " + p)
