@@ -20,4 +20,9 @@ Xem tab **Actions** để kiểm tra cảnh báo (vd câu chưa xác định đ�
 Trình chuyển đổi nhận đáp án đúng được đánh dấu bằng tô màu nền, chữ màu, gạch chân,
 in đậm, dấu `*`, dòng `Đáp án: B`, hoặc bảng/dòng đáp án ở cuối file.
 
+Nếu file Word không đánh dấu đáp án, đặt cạnh nó một file `<tên file>.dapan.txt`, mỗi dòng một đáp án:
+`12 C` (trắc nghiệm), `ĐS 3: S Đ Đ S` (các ý a–d của câu Đúng/Sai),
+`Tư liệu ĐS 14: ...` (thay đoạn tư liệu đọc không được), và
+`Chia bài: Bài 6 | Tên bài | 1-42 | ĐS 1-4` (tách một file thành nhiều bài).
+
 Chạy thử trên máy: `pip install python-docx && python tools/docx_to_quiz.py && python -m http.server -d quiz`
