@@ -529,6 +529,7 @@ def read_sidecar(path):
     Tư liệu ĐS 1: <đoạn văn>  -> thay đoạn tư liệu (vd sơ đồ không đọc được)
     Chia bài: Bài 6 | Cách mạng tháng Tám năm 1945 | 1-42 | ĐS 1-4
                    -> tách đề thành nhiều bài theo khoảng số câu
+    Bỏ câu: 125-147 | ĐS 11-12  -> không đưa các câu này lên web (dùng kèm Chia bài)
     Dòng bắt đầu bằng # là ghi chú.
     """
     mc, tf, ctx, parts = {}, {}, {}, []
@@ -539,9 +540,11 @@ def read_sidecar(path):
         line = nfc(raw).strip()
         if not line or line.startswith("#"):
             continue
-        m = re.match(r"(?i)^chia\s*bài\s*:\s*(.+)$", line)
+        m = re.match(r"(?i)^(chia\s*bài|bỏ\s*câu)\s*:\s*(.+)$", line)
         if m:
-            f_ = [x.strip() for x in m.group(1).split("|")]
+            f_ = [x.strip() for x in m.group(2).split("|")]
+            if m.group(1).lower().startswith("b"):
+                f_ = ["", ""] + f_
             def rng(x):
                 out = set()
                 for a, b in re.findall(r"(\d+)\s*(?:-\s*(\d+))?", x):
@@ -549,7 +552,8 @@ def read_sidecar(path):
                 return out
             mc_r = rng(f_[2]) if len(f_) > 2 else set()
             tf_r = rng(re.sub(r"(?i)^\s*(?:đ/?s|ds|tf)", "", f_[3])) if len(f_) > 3 else set()
-            parts.append({"title": f_[0], "subtitle": f_[1] if len(f_) > 1 else "", "mc": mc_r, "tf": tf_r})
+            parts.append({"title": f_[0], "subtitle": f_[1] if len(f_) > 1 else "", "mc": mc_r, "tf": tf_r,
+                          "skip": m.group(1).lower().startswith("b")})
             continue
         m = re.match(r"(?i)^tư\s*liệu\s*(?:đ/?s|ds|tf)\s*(\d+)\s*:\s*(.+)$", line)
         if m:
@@ -689,6 +693,8 @@ def convert_file(path):
             qs = [q for q in out if (int(str(q["n"]).rstrip("abcd")) in part["tf"] if q.get("t") == "tf"
                                       else q["n"] in part["mc"])]
             used |= {q["id"] for q in qs}
+            if part["skip"]:
+                continue
             lessons.append({"id": "%s-%d" % (lesson_id, i), "title": part["title"],
                             "subtitle": part["subtitle"], "questions": qs})
         left = [q for q in out if q["id"] not in used]

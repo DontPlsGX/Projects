@@ -23,6 +23,6 @@ in đậm, dấu `*`, dòng `Đáp án: B`, hoặc bảng/dòng đáp án ở cu
 Nếu file Word không đánh dấu đáp án, đặt cạnh nó một file `<tên file>.dapan.txt`, mỗi dòng một đáp án:
 `12 C` (trắc nghiệm), `ĐS 3: S Đ Đ S` (các ý a–d của câu Đúng/Sai),
 `Tư liệu ĐS 14: ...` (thay đoạn tư liệu đọc không được), và
-`Chia bài: Bài 6 | Tên bài | 1-42 | ĐS 1-4` (tách một file thành nhiều bài).
+`Chia bài: Bài 6 | Tên bài | 1-42 | ĐS 1-4` (tách một file thành nhiều bài), `Bỏ câu: 125-147 | ĐS 11-12` (ẩn các câu đó khỏi web).
 
 Chạy thử trên máy: `pip install python-docx && python tools/docx_to_quiz.py && python -m http.server -d quiz`
