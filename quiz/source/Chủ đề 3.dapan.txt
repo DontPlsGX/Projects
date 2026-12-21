@@ -2,11 +2,13 @@
 # và chiến tranh bảo vệ Tổ quốc (từ tháng 8-1945 đến nay)
 # File Word gốc không có đáp án – đáp án do Claude làm, cần đối chiếu với giáo viên.
 
-# Chia thành 4 bài theo SGK
+# Chia thành các bài theo SGK. Bài 9 (câu 125-147, ĐS 11-12) tạm không đưa lên web;
+# muốn ôn lại thì đổi dòng "Bỏ câu" thành:
+# Chia bài: Bài 9 | Đấu tranh bảo vệ Tổ quốc từ sau tháng 4-1975 và bài học lịch sử | 125-147 | ĐS 11-12
 Chia bài: Bài 6 | Cách mạng tháng Tám năm 1945 | 1-42 | ĐS 1-4
 Chia bài: Bài 7 | Kháng chiến chống thực dân Pháp (1945 – 1954) | 43-93 | ĐS 5-10
 Chia bài: Bài 8 | Kháng chiến chống Mỹ, cứu nước (1954 – 1975) | 94-124 | ĐS 13-14
-Chia bài: Bài 9 | Đấu tranh bảo vệ Tổ quốc từ sau tháng 4-1975 và bài học lịch sử | 125-147 | ĐS 11-12
+Bỏ câu: 125-147 | ĐS 11-12
 
 # Phần I. Trắc nghiệm nhiều phương án (file gốc không có câu 92)
 1 B
